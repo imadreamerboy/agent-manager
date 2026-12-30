@@ -1041,7 +1041,7 @@ async function deliverInner(session, { text, attachments }, from, { cancelled, s
     await sleep(500);
   }
   cancelled();
-  await sendInput(session.id, prompt, { confirmEcho: started && session.cli === 'opencode', runId });
+  await sendInput(session.id, prompt, { confirmEcho: started && !!cliById(session.cli)?.confirmEcho, runId });
   return started;
 }
 

@@ -2905,6 +2905,26 @@ export async function sendInput(id, text, opts = {}) {
   }
 }
 
+// A TUI's own frame. OpenCode opens every composer row with one (`┃`), so a
+// prompt wrapped over two rows has it in the middle of its text.
+const FRAME_OR_SPACE = /[\s\u2500-\u257f]+/g;
+const bare = (s) => String(s || '').replace(FRAME_OR_SPACE, '');
+const occurrences = (hay, needle) => hay.split(needle).length - 1;
+/**
+ * Has the TUI painted the prompt AM just typed back into its composer? Pure,
+ * so screens can test it. Either the end of the prompt is on a screen that
+ * changed, compared without whitespace or frame characters so that a wrapped
+ * prompt still matches; or the prompt went in as a paste and the screen holds
+ * one more of the CLI's label for exactly that paste than it did before.
+ */
+export function promptEchoed(before, screen, text, { pasted = false, pasteLabel } = {}) {
+  if (!screen || screen === before) return false;
+  const now = bare(screen);
+  if (now.includes(bare(text).slice(-48))) return true;
+  const label = pasted && pasteLabel ? bare(pasteLabel(text)) : '';
+  return !!label && occurrences(now, label) > occurrences(bare(before), label);
+}
+
 async function typeAndSubmit(host, id, text, { confirmEcho = false } = {}) {
   // Typing a prompt onto a line that already holds something submits both as
   // one message. Clearing the line first would destroy what the operator
@@ -2922,7 +2942,8 @@ async function typeAndSubmit(host, id, text, { confirmEcho = false } = {}) {
   // (below). Until one send to THIS launch has been echoed back, every send
   // checks — whoever started the pane. Deriving it from "did this call start
   // it" missed panes started by someone else a moment earlier: boot revival.
-  if (host.cli === 'opencode' && !host.inputEchoed) confirmEcho = true;
+  const echo = cliById(host.cli)?.confirmEcho;
+  if (echo && !host.inputEchoed) confirmEcho = true;
   // Multi-line prompts go in as a bracketed paste so the CLI's composer treats
   // the inner newlines as soft line breaks instead of submitting early. So do
   // long single lines to a CLI whose composer is read back: typed in one burst,
@@ -2942,8 +2963,6 @@ async function typeAndSubmit(host, id, text, { confirmEcho = false } = {}) {
     // input handler is installed. Probe with the real composer text, but do
     // not press Enter until the TUI has painted that text back. Retrying only
     // the unsubmitted composer is safe; Ctrl+U clears a late/partial attempt.
-    const expected = text.replace(/\s+/g, ' ').trim();
-    const probe = expected.slice(-Math.min(48, expected.length));
     const deadline = Date.now() + INPUT_ECHO_TIMEOUT_MS;
     let attempt = 0;
     let echoed = false;
@@ -2962,8 +2981,8 @@ async function typeAndSubmit(host, id, text, { confirmEcho = false } = {}) {
         if (hosts.get(id) !== host) throw new ApiError(409, 'input-not-ready', 'session stopped while waiting for input acknowledgement', { typed: true });
         let screen = '';
         try { screen = host.vt.getVisibleText(); } catch {}
-        echoed = host.outputSeq > beforeOutput && screen !== beforeScreen
-          && screen.replace(/\s+/g, ' ').includes(probe);
+        echoed = host.outputSeq > beforeOutput
+          && promptEchoed(beforeScreen, screen, text, { pasted: paste, pasteLabel: echo?.pasteLabel });
         if (echoed) break;
         await new Promise((r) => setTimeout(r, 50));
       }

@@ -251,6 +251,21 @@ export const agyCommand = (tail = '') => `agy ${AGY_KEY_PROVIDER}${tail ? ` ${ta
 const AGY_SKIP_PERMISSIONS = '--dangerously-skip-permissions';
 const agySession = (tail = '') => agyCommand(join(AGY_SKIP_PERMISSIONS, tail));
 const CLAUDE_CONFIRM = { pasted: /\[Pastedtext#\d+/, busy: /esc to interrupt/ };
+/**
+ * `confirmEcho`: the first prompt typed into a launch of this CLI is not
+ * submitted until its composer has painted it back (runner.js typeAndSubmit).
+ * `pasteLabel(text)` is what the composer shows in place of a pasted prompt,
+ * or null when it shows the text itself. OpenCode 1.19.6 trims a paste and
+ * labels it when it has three lines or more, or over 150 characters
+ * (packages/tui/src/component/prompt/index.tsx).
+ */
+const OPENCODE_ECHO = {
+  pasteLabel: (text) => {
+    const pasted = String(text).replace(/\r\n?/g, '\n').trim();
+    const lines = (pasted.match(/\n/g)?.length ?? 0) + 1;
+    return lines >= 3 || pasted.length > 150 ? `[Pasted ~${lines} lines]` : null;
+  },
+};
 
 /**
  * `promptDetector`: runner.promptReady can positively tell this CLI's empty
@@ -324,6 +339,7 @@ export const CLIS = [
   // the TUI ignores `agent.build.variant` from OPENCODE_CONFIG_CONTENT (checked
   // on 1.19.5 with a fresh HOME): it keeps its own saved per-model variant.
   { id: 'opencode', label: 'opencode',    bin: 'opencode', color: '#8a93a0', resizeMode: 'repaint', promptDetector: true,
+    confirmEcho: OPENCODE_ECHO,
     run: (f) => withFlags('opencode', f),
     cont: (f) => withFlags('opencode --continue', f),
     resume: (id, f) => withFlags(`opencode --session ${id}`, f),
@@ -383,6 +399,11 @@ export const CLIS = [
   ...(process.env.AM_TEST_SUBMIT_CMD
     ? [{ id: 'test-submit', label: 'Submit fixture', bin: 'node', color: '#8aa0ad', run: () => process.env.AM_TEST_SUBMIT_CMD, cont: null, promptDetector: true,
       confirmSubmit: CODEX_CONFIRM }]
+    : []),
+  // A fake TUI for the echo-confirmation tests, read like OpenCode.
+  ...(process.env.AM_TEST_ECHO_CMD
+    ? [{ id: 'test-echo', label: 'Echo fixture', bin: 'node', color: '#8aa0ad', run: () => process.env.AM_TEST_ECHO_CMD, cont: null,
+      confirmEcho: OPENCODE_ECHO }]
     : []),
   // Test-only deprecated CLI fixture for exercising assertCreatable and
   // DeprecatedNotice. Absent from every normal runtime.
